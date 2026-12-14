@@ -1164,6 +1164,13 @@ class Generate(Sandbox):
             iommu@15000000 { compatible = "qcom,sc7280-smmu-500", "qcom,smmu-500", "arm,mmu-500"; }; }; };''')
         self.assertEqual(soc['smmu'], {'apps': 0x15000000})
 
+    def test_the_audio_subsystems_pins_are_not_the_tlmm(self):
+        # a vendor's tree: the TLMM's whole block, and after it the low-power audio subsystem's own pin controller
+        soc, board, notes = devicetree.from_dts('''/ { soc {
+            pinctrl@f000000 { compatible = "qcom,lahaina-pinctrl"; reg = <0xf000000 0x1000000>; gpio-controller; };
+            lpi_pinctrl@33c0000 { compatible = "qcom,lpi-pinctrl"; reg = <0x33c0000 0x0>; gpio-controller; }; }; };''')
+        self.assertEqual(soc['pins'], {'tlmm': 0x0f100000})
+
     def test_the_audio_dsps_memory_is_found_and_offered(self):
         source = '''/ {
             reserved-memory { pil_adsp_mem: pil_adsp_region@86100000 { no-map; reg = <0x0 0x86100000 0x0 0x2100000>; };

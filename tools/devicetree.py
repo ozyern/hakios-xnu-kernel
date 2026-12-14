@@ -369,7 +369,9 @@ def from_dts(text, panel=None):
             soc.setdefault('clocks', {})['dispcc'] = unit_address(node)
         if any(re.fullmatch(r'qcom,.*-gcc(-.*)?|qcom,gcc-.*', c) for c in compatible) and unit_address(node):
             soc.setdefault('clocks', {})['gcc'] = unit_address(node)
-        if any(re.fullmatch(r'qcom,.*-pinctrl|qcom,.*-tlmm', c) for c in compatible) and 'gpio-controller' in node.props:
+        # (not the audio subsystem's own pins, qcom,lpi-pinctrl: lpass { } lpi below)
+        if any(re.fullmatch(r'qcom,.*-pinctrl|qcom,.*-tlmm', c) and c != 'qcom,lpi-pinctrl' for c in compatible) \
+                and 'gpio-controller' in node.props:
             reg = cells(node.props.get('reg'))
             tiles = [name for name in strings(node.props.get('reg-names')) if name in ('north', 'south', 'east', 'west', 'center')]
             if tiles:
