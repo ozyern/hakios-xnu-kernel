@@ -1,0 +1,61 @@
+/dts-v1/;
+
+// OnePlus 9 Pro. Started by tools/boards.py new from phone.dts.
+// Every value here is to be checked against the device before it is relied on (Documentation/porting.md).
+/ {
+	name = "lemonadep";                     // what the loader puts in /chosen/darwin-board
+	description = "OnePlus 9 Pro";
+	soc = "sm8350";
+
+	// Nothing yet: a feature is listed once its driver has been seen to work on this board
+	// (Documentation/porting.md goes through them in the order to try).
+	features = <>;
+
+	// The panel: qcom,mdss_dsi_samsung_amb670yf01_dsc_cmd ("samsung amb670yf01 dsc cmd mode panel")
+	// "soft" until soc.dtsi has gcc-disp-ahb-cbcr; then, from the panel's node in the tree:
+	// type = "dcs"; panel-mode = "command"; min = <1>; max = <4095>; bytes = <2>; byte-order = "lsb-first";
+	backlight {
+		type = "soft";
+	};
+
+	// The PMIC's real-time clock, read once at boot (rtc=0 leaves it alone): SPMI slave << 8 | the high byte
+	// of its RTC_RW block's registers.
+	rtc {
+		peripheral = <0x061>;
+		name = "the PMK8350's RTC";
+	};
+
+	// The flashlight's part on the PMIC, for the feature "torch-pm8350c": the flash LED module and that
+	// PMIC's temperature alarm, each as SPMI slave << 8 | the high byte of its registers.
+	torch {
+		flash = <0x2ee>;
+		alarm = <0x20a>;
+	};
+
+	// The audio DSP, for the feature "adsp": its reserved memory is from the tree; the directory with
+	// this phone's adsp.mdt and its parts is yours to name (arch/arm64/boot/dts/_template/board.dts).
+	// adsp {
+		// firmware = "fw-audio-lemonadep";
+		// memory = <0x86100000>;
+		// memory-size = <0x02100000>;
+	// };
+
+	// The microphones' codec, for the feature "mic-wcd938x": its reset pin is from the tree.
+	mic {
+		codec-reset = <88>;
+	};
+
+	// The loader tells boards apart by the framebuffer the firmware reports. 0xE4D00000 is the tree's
+	// cont_splash_region and Mu-Silicium lemonade's "Display Reserved": not yet seen in the loader's own log.
+	loader {
+		fb-base = <0xE4D00000>;
+	};
+
+	// Its UEFI: a lemonadep build of Mu-Silicium, derived from its OnePlus 9 (lemonade) port, whose memory map
+	// this phone's reserved-memory agrees with. FD base and size are lemonade's (Resources/Configs/lemonade.toml).
+	uefi {
+		fd-base = <0x9FD00000>;
+		fd-size = <0x200000>;
+		header-version = <3>;
+	};
+};

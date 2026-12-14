@@ -1,0 +1,37 @@
+{
+  "codename": "lemonadep",
+  "vendor": "oneplus",
+  "title": "OnePlus 9 Pro",
+  "product": "hakios_lemonadep",
+  "soc": "sm8350",
+  "soc_family": "sm8xxx",
+  "gpu": "Adreno 660",
+  "cpus": 8,
+  "display": {
+    "width": 1080,
+    "height": 2412,
+    "panel": "samsung amb670yf01 dsc cmd mode panel"
+  },
+  "default_defconfig": "phone_first",
+  "boot": {
+    "header_version": 3,
+    "page": 4096,
+    "ab": true,
+    "dynamic_partitions": true,
+    "fastboot_product": "lahaina"
+  },
+  "bootargs": [
+    "launchd_unsecure_cache=1",
+    "cpus=1",
+    "thermal=0",
+    "gpu=0"
+  ],
+  "apple": {
+    "name": "iPhone 11",
+    "model": "iPhone12,1",
+    "system": "iOS",
+    "build": "24B119"
+  },
+  "notes": "Not yet booted. The bootloader lights the panel in its default timing, fhd_sdc_60: 1080x2412 (the panel also does 1440x3216). framebuffer 0xE4D00000: the tree's cont_splash_region and Mu-Silicium's lemonade port; not yet confirmed by the loader's log. The panel is behind a Pixelworks Iris display processor. UEFI: Mu-Silicium has no lemonadep port; its OnePlus 9 (lemonade) port is the base.",
+  "framebuffer": "0xE4D00000"
+}

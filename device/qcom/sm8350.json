@@ -1,0 +1,19 @@
+{
+  "family": "sm8xxx",
+  "soc": "sm8350",
+  "codename": "lahaina",
+  "marketing_name": "Qualcomm Snapdragon 888",
+  "gpu": "Adreno 660",
+  "cpus": 8,
+  "clusters": [4, 3, 1],
+  "default_defconfig": "phone_first",
+  "bootargs": [
+    "-v",
+    "console_screen=1",
+    "console_scale=2",
+    "launchd_unsecure_cache=1",
+    "cpus=1",
+    "thermal=0"
+  ],
+  "notes": "Not yet booted. First-boot profile: one core, every part of the phone off, console on the screen (Documentation/porting-checklist.md step 7). Block addresses: arch/arm64/boot/dts/lemonadep/soc.dtsi, checked against a OnePlus 9 Pro's live tree."
+}
