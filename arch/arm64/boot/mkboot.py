@@ -55,10 +55,23 @@ def uefi_board(name):
     return name, found[name]
 
 
+def boot_image_v3(kernel):
+    """Version 3 (boot_img_hdr_v3, phones launched with Android 11 such as the SM8350's): no addresses, no ID,
+    no DTB field -- the DTB rides at the kernel's end, as pack() puts it -- and a page of 4096 bytes."""
+    page_size = 4096
+    header = struct.pack('<8s4I4II1536s', b'ANDROID!', len(kernel), len(RAMDISK), 0, 1580, 0, 0, 0, 0, 3, b'')
+
+    def page(data):
+        return data + b'\0' * (-len(data) % page_size)
+    return page(header) + page(kernel) + page(RAMDISK)
+
+
 def boot_image(kernel, header_version):
-    """An Android boot image, version 0, 1 or 2, of a kernel and the placeholder ramdisk."""
+    """An Android boot image, version 0, 1, 2 or 3, of a kernel and the placeholder ramdisk."""
+    if header_version == 3:
+        return boot_image_v3(kernel)
     if header_version not in (0, 1, 2):
-        raise SystemExit(f'mkboot.py: boot image header version {header_version}: only 0, 1 and 2 are made here')
+        raise SystemExit(f'mkboot.py: boot image header version {header_version}: only 0 to 3 are made here')
     sha = hashlib.sha1()
     for part in (kernel, RAMDISK, b''):                   # kernel, ramdisk, second stage
         sha.update(part)

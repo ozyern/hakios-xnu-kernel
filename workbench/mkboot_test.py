@@ -96,9 +96,18 @@ class Image(unittest.TestCase):
             mkboot.pack(SHIM, IMAGE, DTB, b'XNUP' + bytes(mkboot.PAYLOAD_MAX), UEFI)
 
     def test_only_the_versions_made_here(self):
-        with self.assertRaisesRegex(SystemExit, 'header version 3'):
-            mkboot.pack(SHIM, IMAGE, DTB, b'', dict(UEFI, header_version=3))
+        with self.assertRaisesRegex(SystemExit, 'header version 4'):
+            mkboot.pack(SHIM, IMAGE, DTB, b'', dict(UEFI, header_version=4))
         self.assertEqual(fields(mkboot.pack(SHIM, IMAGE, DTB, b'', dict(UEFI, header_version=2)))[5], 2)
+
+    def test_version_3(self):
+        image = mkboot.pack(SHIM, IMAGE, DTB, b'', dict(UEFI, header_version=3))
+        magic, kernel_size, ramdisk_size, os_version, header_size = struct.unpack_from('<8s4I', image)
+        self.assertEqual((magic, ramdisk_size, header_size), (b'ANDROID!', len(mkboot.RAMDISK), 1580))
+        self.assertEqual(struct.unpack_from('<I', image, 40)[0], 3)
+        kernel = image[4096:4096 + kernel_size]
+        self.assertTrue(kernel.endswith(DTB))          # the tree at the kernel's end, as in versions 0 to 2
+        self.assertEqual(len(image), 4096 * (2 + -(-kernel_size // 4096)))
 
 
 if __name__ == '__main__':
