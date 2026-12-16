@@ -127,6 +127,15 @@ efi_main(efi_handle image, efi_system_table *st)
 	if (have_payload) {
 		run_kernel(0, 0);
 	}
+	if (show_log_on_screen) {
+		/* loader_show_log=1: the log stays on the screen until the phone is restarted by hand */
+		print("loader_show_log: holding; hold Power to restart\n");
+		flush_log();
+		for (;;) {
+			wdt_pet();
+			BS->stall(100000);
+		}
+	}
 	reboot();
 	return 0;
 }

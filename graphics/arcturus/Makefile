@@ -103,6 +103,11 @@ darwin: ios
 # with MESA=1 the compiler goes to the phone too, against the iOS build of Mesa's libraries (IOS_MESA_BUILD, tools/compiler.mk)
 IOS_CXXFLAGS = -std=c++17 -O2 -Wall -Wextra -Werror
 IOS_LIBS     =
+# CHIP=a660: the tables of the Adreno 660 (a6xx.hpp, ARCTURUS_ENGINE_CHIP_A660) in place of the A635's
+ifeq ($(CHIP),a660)
+IOS_CXXFLAGS += -DARCTURUS_ENGINE_CHIP_A660
+override CXXFLAGS += -DARCTURUS_ENGINE_CHIP_A660
+endif
 ifneq ($(strip $(MESA)),)
 IOS_CXXFLAGS += -DARCTURUS_ENGINE_MESA $(ARCTURUS_ENGINE_IOS_MESA_CXXFLAGS)
 IOS_LIBS     += $(ARCTURUS_ENGINE_IOS_MESA_LIBS)
@@ -113,7 +118,8 @@ IOS_LIBS     += $(ARCTURUS_ENGINE_IOS_MESA_LIBS)
 # command buffers', the device's and the library reader's, and an edit of a pass's bookkeeping in command.hpp emptied
 # the window server's cache as a compiler change would: 361 stages compiled again on the next boot)
 IOS_CACHE_HEADERS := $(filter-out %/command.hpp %/gpu.hpp %/pm4.hpp %/fake_gpu.hpp %/metallib.hpp,$(wildcard include/arcturus-engine/*.hpp))
-IOS_CACHE_BUILD := $(shell cat src/compiler.cpp $(IOS_CACHE_HEADERS) $(wildcard $(filter %.a,$(ARCTURUS_ENGINE_IOS_MESA_LIBS))) 2>/dev/null \
+# (the chip too: the same sources compile for another GPU with CHIP=)
+IOS_CACHE_BUILD := $(shell (cat src/compiler.cpp $(IOS_CACHE_HEADERS) $(wildcard $(filter %.a,$(ARCTURUS_ENGINE_IOS_MESA_LIBS))); echo "$(CHIP)") 2>/dev/null \
 	| (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-24)
 ifneq ($(strip $(IOS_CACHE_BUILD)),)
 IOS_CXXFLAGS += -DARCTURUS_ENGINE_CACHE_BUILD='"$(IOS_CACHE_BUILD)"'

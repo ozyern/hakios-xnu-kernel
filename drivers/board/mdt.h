@@ -95,7 +95,12 @@ mdt_header_whole(const uint8_t *header, uint32_t count, uint64_t size, uint32_t 
 		}
 	}
 	*hashes = seen == 1 ? found.file_size : 0;
-	return seen == 1 && found.file_size != 0 && found.offset == MDT_ELF_HEADER + (uint64_t)MDT_SEGMENT * count &&
+	/*
+	 * (where the hashes are is the file's length that says, not the segment's offset: a split image's .mdt keeps the
+	 * offset the hashes had in the whole ELF -- 0x1000 in the OnePlus 9 Pro's adsp.mdt, its table ending at 916 -- and
+	 * Linux's qcom_mdt_read_metadata takes them from right after the table whenever the header and they are the file)
+	 */
+	return seen == 1 && found.file_size != 0 &&
 	       MDT_ELF_HEADER + (uint64_t)MDT_SEGMENT * count + found.file_size == size;
 }
 

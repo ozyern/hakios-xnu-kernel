@@ -13,7 +13,11 @@ M=$IOS_REPO/graphics/arcturus
 export IOS_ARCH=arm64e
 mkdir -p "$OBJ"
 "$M/tools/mk-mesa.sh" > "$OBJ/mk-mesa.log" 2>&1 || { tail -20 "$OBJ/mk-mesa.log" >&2; exit 1; }
-make -s -C "$M" ios MESA=1 IOS_ARCH=$IOS_ARCH XNUDEPS="$XNUDEPS" -j"$(nproc)"
+# ARCTURUS_CHIP=a660: the Adreno 660's tables (graphics/arcturus/Makefile CHIP=); out/ios is built again when it changes
+CHIP=${ARCTURUS_CHIP:-}
+if [ "$(cat "$M/out/ios/.chip" 2>/dev/null)" != "$CHIP" ]; then rm -rf "$M/out/ios"; fi
+make -s -C "$M" ios MESA=1 CHIP="$CHIP" IOS_ARCH=$IOS_ARCH XNUDEPS="$XNUDEPS" -j"$(nproc)"
+echo "$CHIP" > "$M/out/ios/.chip"
 TMPMK=$(mktemp /tmp/arcturus-mesa-libs.XXXXXX.mk)
 trap 'rm -f "$TMPMK"' EXIT
 printf 'include tools/compiler.mk\nprint:\n\t@echo $(ARCTURUS_ENGINE_IOS_MESA_LIBS)\n' > "$TMPMK"

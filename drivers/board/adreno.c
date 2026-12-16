@@ -66,6 +66,13 @@
  *                      the end of our log to storage every two seconds, and after a silent reset
  *                      that note is all there is.
  *   adreno_fine=1      the newest step waits like that before every single access
+ *   adreno_step5=N     step 5 stops after its Nth part: 1 the global clock controller's clocks, 2 the GPU's clock
+ *                      sources set as well, 3 (the default) all
+ *   adreno_step5_clocks=MASK  which of step 5's GPU clocks go on, bit 0 first: cb, cxo, ahb, hub_aon, hub_cx_int,
+ *                      cx_gmu, smmu vote (default 0x7f)
+ *   adreno_gmu_hold=0  the GMU's processor is not put in reset as soon as step 5 gives it its clock
+ *   adreno_counter=0   the SoC's frequency counter is not used: a clock that was switched on is taken to run
+ *                      (on the SM8350 the run ended while step 5 measured with it)
  *   adreno_keep=1      with adreno=21: the GPU is not stopped again but kept for the system to draw
  *                      with, through the service HakiosGPU (see "the GPU kept on" below); it is
  *                      given back when the run ends (adreno_dirty=1: left as a panic leaves it)
@@ -648,6 +655,31 @@ clock_source(const char *name, uint32_t rcgr, uint32_t source)
 static bool measure_clocks(void);
 
 /*
+ * adreno_step5=N: step 5 stops after its Nth part (1: the global clock controller's, 2: the GPU's two clock sources
+ * set; 3, the default: everything), and says the rest is left out: on the SM8350 the run ended some 12 s after step 5,
+ * where CX alone was seen to run 40 s (15.12), and this tells which part does it.
+ */
+static uint32_t step5_parts = 3;
+
+/*
+ * adreno_step5_clocks=MASK: which of part 3's clocks are switched on, bit 0 first: cb, cxo, ahb, hub_aon, hub_cx_int,
+ * cx_gmu, smmu vote (0x7f, the default: all). On the SM8350 the run ended some 12 s after part 3 and not after part 2.
+ */
+static uint32_t step5_clocks = 0x7f;
+
+static void gmu_hold_early(void);
+
+static bool
+clock_on_if(unsigned bit, const char *name, uint32_t cbcr, bool check)
+{
+	if (!(step5_clocks & (1u << bit))) {
+		printf("adreno: %u: adreno_step5_clocks=%#x: %s is left off\n", step, step5_clocks, name);
+		return true;
+	}
+	return clock_on(&gpucc, name, cbcr, check);
+}
+
+/*
  * What of the global clock controller step 5 turned on itself (it was off when the phone started): given back by
  * gpu_block_stop() once CX is off, so the memory interconnect is not kept from its low power after the run.
  */
@@ -682,21 +714,32 @@ step_clocks(void)
 	    !clock_on(&gcc, "ddrss_gpu_axi", GCC_DDRSS_GPU_AXI_CBCR, false)) {
 		return false;
 	}
+	if (step5_parts < 2) {
+		printf("adreno: %u: adreno_step5=%u: the GPU's clock sources and clocks are left alone\n", step, step5_parts);
+		return true;
+	}
 
 	announce("in the GPU's clock controller: the GMU's clock to 200 MHz, the hub's to 150 MHz");
 	if (!clock_source("gmu_clk_src", GPUCC_GMU_RCGR, RCG_GPLL0_DIV(3)) ||       /* 300 MHz / 1.5 */
 	    !clock_source("hub_clk_src", GPUCC_HUB_RCGR, RCG_GPLL0_DIV(4))) {       /* 300 MHz / 2 */
 		return false;
 	}
+	if (step5_parts < 3) {
+		printf("adreno: %u: adreno_step5=%u: the GPU's clocks are left off\n", step, step5_parts);
+		return true;
+	}
 
 	announce("in the GPU's clock controller: the clocks of the GMU and of the SMMU on");
-	if (!clock_on(&gpucc, "cb", GPUCC_CB_CBCR, false) ||
-	    !clock_on(&gpucc, "cxo", GPUCC_CXO_CBCR, true) ||
-	    !clock_on(&gpucc, "ahb", GPUCC_AHB_CBCR, false) ||
-	    !clock_on(&gpucc, "hub_aon", GPUCC_HUB_AON_CBCR, true) ||
-	    !clock_on(&gpucc, "hub_cx_int", GPUCC_HUB_CX_INT_CBCR, true) ||
-	    !clock_on(&gpucc, "cx_gmu", GPUCC_CX_GMU_CBCR, true) ||
-	    !clock_on(&gpucc, "smmu vote", GPUCC_SMMU_VOTE_CBCR, false)) {
+	if (!clock_on_if(0, "cb", GPUCC_CB_CBCR, false) ||
+	    !clock_on_if(1, "cxo", GPUCC_CXO_CBCR, true) ||
+	    !clock_on_if(2, "ahb", GPUCC_AHB_CBCR, false) ||
+	    !clock_on_if(3, "hub_aon", GPUCC_HUB_AON_CBCR, true) ||
+	    !clock_on_if(4, "hub_cx_int", GPUCC_HUB_CX_INT_CBCR, true) ||
+	    !clock_on_if(5, "cx_gmu", GPUCC_CX_GMU_CBCR, true)) {
+		return false;
+	}
+	gmu_hold_early();
+	if (!clock_on_if(6, "smmu vote", GPUCC_SMMU_VOTE_CBCR, false)) {
 		return false;
 	}
 	return measure_clocks();
@@ -765,11 +808,22 @@ static LCK_MTX_DECLARE(measure_lock, &measure_lck_grp);   /* one user of the deb
 
 static uint32_t measure_locked(uint32_t select);
 
+/*
+ * adreno_counter=0: the SoC's frequency counter is left alone, and a clock that was switched on is taken to run.
+ * On the SM8350 the run ended in step 5's first measurement, writing gpucc's debug registers back (15.12): its
+ * debug registers are not yet known to be where SC7280's are.
+ */
+static uint32_t counter_allowed = 1;
+#define MEASURE_SKIPPED         0xfffffffeu
+
 static uint32_t
 measure(uint32_t select)
 {
 	uint32_t hz;
 
+	if (!counter_allowed) {
+		return MEASURE_SKIPPED;
+	}
 	lck_mtx_lock(&measure_lock);
 	hz = measure_locked(select);
 	lck_mtx_unlock(&measure_lock);
@@ -819,6 +873,9 @@ measure_quietly(uint32_t select)
 {
 	uint32_t hz;
 
+	if (!counter_allowed) {
+		return MEASURE_SKIPPED;
+	}
 	quiet = true;
 	hz = measure(select);
 	quiet = false;
@@ -842,6 +899,10 @@ measure_clocks(void)
 	};
 	uint32_t hz, ahb_hz = MEASURE_FAILED;
 
+	if (!counter_allowed) {
+		printf("adreno: %u: adreno_counter=0: the clocks are not measured, and taken to run\n", step);
+		return true;
+	}
 	announce("measure the GPU block's clocks with the SoC's frequency counter (the debug registers of gcc and of "
 	    "gpucc)");
 	hz = measure(GPUCC_DEBUG_CXO);
@@ -902,6 +963,11 @@ cx_ready(void)
 		return false;
 	}
 	ahb_hz = measure_quietly(GPUCC_DEBUG_AHB);
+	if (ahb_hz == MEASURE_SKIPPED) {
+		printf("adreno: %u: adreno_counter=0: the register bus clock (ahb, cbcr %#x) is taken to run\n", step,
+		    rd(gpucc.base + GPUCC_AHB_CBCR));
+		return true;
+	}
 	if (ahb_hz == MEASURE_FAILED) {
 		printf("adreno: %u: the frequency counter did not finish (step 5 shows whether it works)\n", step);
 	} else {
@@ -1140,6 +1206,30 @@ step_smmu_context(void)
 	get(&smmu, "cb0 tcr", context + SMMU_CB_TCR);
 	get(&smmu, "cb0 fsr", context + SMMU_CB_FSR);
 	return true;
+}
+
+/*
+ * adreno_gmu_hold=1 (the default): as soon as the GMU has its clock, its processor is held in reset, as Linux's
+ * a6xx_gmu_fw_start() does first. On the SM8350 the run ended some 12-20 s after step 5 switched the GPU block's
+ * clocks on (15.12): a processor that comes out of the phone's start with reset let go would run whatever is in its
+ * memory once it has a clock.
+ */
+static uint32_t gmu_hold = 1;
+
+static void
+gmu_hold_early(void)
+{
+	if (!gmu_hold || !(step5_clocks & (1u << 5))) {
+		return;
+	}
+	need(&gmu);
+	if (get(&gmu, "cm3_sysreset", GMU_CM3_SYSRESET) & 1) {
+		printf("adreno: %u: the GMU's processor was already held in reset\n", step);
+		return;
+	}
+	printf("adreno: %u: THE GMU'S PROCESSOR WAS NOT HELD IN RESET: holding it (adreno_gmu_hold)\n", step);
+	put(&gmu, "cm3_sysreset", GMU_CM3_SYSRESET, 1);
+	get(&gmu, "cm3_sysreset", GMU_CM3_SYSRESET);
 }
 
 /* ---- step 10: the GMU's memory -------------------------------------------------------------------------- */
@@ -2379,8 +2469,10 @@ step_core_power(void)
 	if (!hfi_send("\"start\"", HFI_START, start, 1)) {
 		return false;
 	}
-	printf("adreno: %u: measured: the 3D core's clock runs at %u Hz (%u MHz was asked for), the GMU's in it at %u Hz\n", step,
-	    measure_quietly(GPUCC_DEBUG_GX_GFX3D), core_khz / 1000, measure_quietly(GPUCC_DEBUG_GX_GMU));
+	if (counter_allowed) {
+		printf("adreno: %u: measured: the 3D core's clock runs at %u Hz (%u MHz was asked for), the GMU's in it at %u Hz\n",
+		    step, measure_quietly(GPUCC_DEBUG_GX_GFX3D), core_khz / 1000, measure_quietly(GPUCC_DEBUG_GX_GMU));
+	}
 
 	announce("read registers of the 3D core itself: the first time it has power");
 	get(&gpu, "rbbm_status", RBBM_STATUS);
@@ -3066,6 +3158,9 @@ ahb_running(void)
 {
 	uint32_t hz = measure_quietly(GPUCC_DEBUG_AHB);
 
+	if (hz == MEASURE_SKIPPED) {
+		return gpucc_running(GPUCC_CX_GMU_CBCR);        /* (adreno_counter=0: with the GMU's clock, ahb was switched on too) */
+	}
 	return hz != MEASURE_FAILED && hz >= 1000000;
 }
 
@@ -3509,7 +3604,7 @@ hakios_adreno_core_mhz(void)
 		return 0;
 	}
 	hz = measure(GPUCC_DEBUG_GX_GFX3D);
-	return hz == MEASURE_FAILED ? 0 : (hz + 500000) / 1000000;
+	return hz == MEASURE_FAILED || hz == MEASURE_SKIPPED ? 0 : (hz + 500000) / 1000000;
 }
 
 /* The answers to msm's GET_PARAM (Linux's adreno_get_param for this GPU; the numbers are msm_drm.h's). */
@@ -4641,6 +4736,10 @@ hakios_adreno_init(void)
 		skip_steps = ~(1u << only);
 	}
 	PE_parse_boot_argn("adreno_pause", &pause_ms, sizeof(pause_ms));
+	PE_parse_boot_argn("adreno_counter", &counter_allowed, sizeof(counter_allowed));
+	PE_parse_boot_argn("adreno_step5", &step5_parts, sizeof(step5_parts));
+	PE_parse_boot_argn("adreno_step5_clocks", &step5_clocks, sizeof(step5_clocks));
+	PE_parse_boot_argn("adreno_gmu_hold", &gmu_hold, sizeof(gmu_hold));
 	PE_parse_boot_argn("adreno_fine", &fine, sizeof(fine));
 	if (last_step == 0) {
 		return;                                 /* (adreno=0: the GPU is left alone) */

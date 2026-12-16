@@ -1,0 +1,125 @@
+/dts-v1/;
+
+// OnePlus 9 Pro. Started by tools/boards.py new from phone.dts.
+// Every value here is to be checked against the device before it is relied on (Documentation/porting.md).
+/ {
+	name = "lemonadep";                     // what the loader puts in /chosen/darwin-board
+	description = "OnePlus 9 Pro";
+	soc = "sm8350";
+
+	// A feature is listed once its driver is to be tried on this board (Documentation/porting.md goes
+	// through them in the order to try). buttons-pmic and touch-s3908: seen working (15.12).
+	features = "buttons-pmic", "touch-s3908", "gpu-a660", "cpufreq-epss", "ddr-rpmh", "adsp";
+	                                        // gpu-a660: seen drawing (15.12) with gpu=1, adreno_counter=0
+
+	// The panel: qcom,mdss_dsi_samsung_amb670yf01_dsc_cmd ("samsung amb670yf01 dsc cmd mode panel")
+	// "soft" until soc.dtsi has gcc-disp-ahb-cbcr; then, from the panel's node in the tree:
+	// type = "dcs"; panel-mode = "command"; min = <1>; max = <4095>; bytes = <2>; byte-order = "lsb-first";
+	backlight {
+		type = "soft";
+	};
+
+	// The keys on the PMICs, for the feature "buttons-pmic": SPMI slave << 8 | the high byte of the
+	// peripheral's registers. Power is KPDPWR_N of the PMK8350's pon_hlos@1300; the tree's pon_2 (RESIN_N) has
+	// linux,code 0x73 (volume up) and gpio_keys' key, GPIO6 of the PM8350 (qcom,pm8350@1, pinctrl@8800), 0x72
+	// (volume down): OnePlus has them the other way round from the template, hence volumes-swapped.
+	buttons {
+		pon = <0x013>;
+		pon-name = "the PMK8350's power-on block";
+		volume-up = <0x18d>;
+		volume-up-name = "GPIO6 of the PM8350";
+		volumes-swapped;
+	};
+
+	// The touch controller, for the feature "touch-s3908": the tree's synaptics@4B ("synaptics-s3908") under the
+	// i2c of QUP SE4 (0x990000), whose pins are GPIO 20 and 21 (qup4). Its supplies: vdd_2v8-supply is the
+	// PM8350C's L3 (RPMh "ldoc3", vdd_2v8_volt 3008 mV) behind enable2v8_gpio 31; the 1.8 V one is behind
+	// enable1v8_gpio 197. touchpanel,panel-coords: 1440 x 3216; max-num-support: 10. io-supply: ldoc8
+	// (PM8350C L8, 1.8 V) is the vdd-supply of the ST fts@49 on the same bus: asked as well, in case the 1.8 V
+	// switch takes its input from it (with the switch alone the I2C lines read low, 15.12). A rail others use
+	// too: board/syna_tcm.c asks for it and never withdraws the vote (withdrawn, the phone hung, 15.12).
+	touch-i2c {
+		sda = <20>;
+		scl = <21>;
+		interrupt = <23>;
+		reset = <22>;
+		address = <0x4b>;
+		contacts = <10>;
+		coordinates = <1440 3216>;
+		io-supply = "ldoc8";
+		analog-supply = "ldoc3";
+		analog-millivolts = <3008>;
+		analog-enable = <31>;
+		io-enable = <197>;
+	};
+
+	// The GPU, for the feature "gpu-a660" (being brought up with adreno=N: steps 1 to 9 seen working, 15.12;
+	// the run ends early in step 10, writing the GMU's memory, with adreno_counter=0). From qcom,kgsl-3d0@3d00000
+	// of the phone's tree: qcom,chipid 0x06060001 (an Adreno 660), qcom,highest-bank-bit 16 (LPDDR5), the speed bin in
+	// qfprom@784000's gpu_speed_bin@17b (3 bits from bit 5; the SM8350 has no gaming bin: the same byte is read for it).
+	// gmem 1 MiB, the primitive FIFO and hang cycles: Linux's adreno-gpulist.h for the A660 (NOT CHECKED). Five of
+	// qcom,gpu-pwrlevels-0's ten speeds (bin 0), slowest first, with their qcom,level; gcc-debug-gpucc NOT CHECKED
+	// (only the frequency counter of step 5 uses it).
+	gpu {
+		model = "Adreno 660";
+		chip-id = <0x06060001>;
+		firmware = "fw";
+		gmem-kb = <1024>;
+		primitive-fifo = <0x00300200>;
+		hang-cycles = <0xcfffff>;
+		speed-fuse = <0x17b>;
+		gaming-fuse = <0x17b>;
+		highest-bank-bit = <16>;
+		gcc-debug-gpucc = <0x168>;
+		speeds-khz = <315000 443000 540000 676000 840000>;
+		speed-levels = <64 128 192 256 416>;
+		default-speed = <3>;
+	};
+
+	// The PMIC's real-time clock, read once at boot (rtc=0 leaves it alone): SPMI slave << 8 | the high byte
+	// of its RTC_RW block's registers.
+	rtc {
+		peripheral = <0x061>;
+		name = "the PMK8350's RTC";
+	};
+
+	// The flashlight's part on the PMIC, for the feature "torch-pm8350c": the flash LED module and that
+	// PMIC's temperature alarm, each as SPMI slave << 8 | the high byte of its registers.
+	torch {
+		flash = <0x2ee>;
+		alarm = <0x20a>;
+	};
+
+	// The audio DSP, for the feature "adsp": its reserved memory is from the tree; the directory with
+	// this phone's adsp.mdt and its parts is yours to name (arch/arm64/boot/dts/_template/board.dts).
+	// (16.12: pil_adsp_region@86100000, size 0x2100000, checked against the phone's tree; the firmware is the
+	// dump's vendor/firmware_mnt/image/adsp.*, put in the small image's fw/ -- adsp.c looks there first)
+	adsp {
+		firmware = "fw-audio-lemonadep";
+		memory = <0x86100000>;
+		memory-size = <0x02100000>;
+		// its battery manager (battmgr=2, 16.12, charging, plugged into a computer): Linux's numbers -- 4 capacity 91,
+		// 7 voltage 8698000 uV (two cells in series), 12 temperature 25, 15 cycles 5 -- in whole percent and degrees
+		battmgr-linux-numbers;
+		battmgr-unit-scale = <100>;
+	};
+
+	// The microphones' codec, for the feature "mic-wcd938x": its reset pin is from the tree.
+	mic {
+		codec-reset = <88>;
+	};
+
+	// The loader tells boards apart by the framebuffer the firmware reports. 0xE4D00000 is the tree's
+	// cont_splash_region and Mu-Silicium lemonade's "Display Reserved": not yet seen in the loader's own log.
+	loader {
+		fb-base = <0xE4D00000>;
+	};
+
+	// Its UEFI: a lemonadep build of Mu-Silicium, derived from its OnePlus 9 (lemonade) port, whose memory map
+	// this phone's reserved-memory agrees with. FD base and size are lemonade's (Resources/Configs/lemonade.toml).
+	uefi {
+		fd-base = <0x9FD00000>;
+		fd-size = <0x200000>;
+		header-version = <3>;
+	};
+};

@@ -67,6 +67,8 @@ enum {
 	                                         * FT6x36 ...) on I2C, wired as touch-i2c { } says (board/ft5x06.c) */
 	HAKIOS_HAS_BLUETOOTH_WCN6750 = 1u << 22, /* a WCN6750's Bluetooth on serial engine 7 of the first QUP, BT_EN on pin 85,
 	                                         * as redwood has it (board/bt_wcn6750.c, board/bt_host.c) */
+	HAKIOS_HAS_TOUCH_S3908     = 1u << 23,  /* a Synaptics TCM controller (S3908 ...) on I2C, wired as touch-i2c { } says
+	                                         * (board/syna_tcm.c) */
 	HAKIOS_HAS_CPUFREQ_SCMI = 1u << 16,     /* CPU performance queries via SCMI */
 };
 
@@ -226,6 +228,7 @@ struct hakios_board {
 		uint16_t pon;                   /* the power-on block: power, and volume down on its RESIN_N */
 		uint16_t volume_up;             /* the GPIO volume up pulls low */
 		const char *pon_name, *volume_up_name;  /* for the log: "GPIO6 of the PM8350" */
+		uint8_t volumes_swapped;        /* RESIN_N is volume up and the GPIO volume down (OnePlus) */
 	} buttons;
 
 	/* the PMIC's real-time clock (board: rtc { }); a peripheral as in buttons { }. 0: the board names none, nothing is read */
@@ -278,7 +281,7 @@ struct hakios_board {
 	/*
 	 * A touch controller on I2C (board: touch-i2c { }): two of the SoC's pins for its bus, driven by hand, its
 	 * address there, its interrupt and reset, its supplies and what its reports can say. For the feature
-	 * "touch-ft5x06" (board/ft5x06.c).
+	 * "touch-ft5x06" (board/ft5x06.c) and "touch-s3908" (board/syna_tcm.c).
 	 */
 	struct {
 		uint8_t sda, scl;               /* its I2C bus's two lines */
@@ -286,6 +289,7 @@ struct hakios_board {
 		uint8_t address;                /* its 7-bit I2C address (the family's is 0x38) */
 		uint8_t contacts;               /* how many fingers the chip reports at most: 1 to 10 */
 		int16_t analog_enable;          /* a pin that switches the chip's analog supply on (high), -1: none */
+		int16_t io_enable;              /* a pin that switches the chip's I/O supply on (high), -1: none */
 		const char *io_supply, *analog_supply;  /* regulators by their names in RPMh's command database; NULL: not
 		                                 * this driver's to switch (always on, or switched by the pin above) */
 		uint16_t analog_mv;             /* what the analog supply is asked for, in millivolts; 0 without one */
@@ -344,6 +348,8 @@ struct hakios_board {
 		uint32_t memory;                /* where its reserved memory is */
 		uint32_t memory_size;           /* how much of it the image may take */
 		uint32_t charge_counter_divisor;        /* the battery manager's charge counter, in this many parts of a uAh */
+		uint8_t battmgr_linux_numbers;          /* properties numbered as Linux's qcom_battmgr.c (sm8350): temperature 12 */
+		uint32_t battmgr_unit_scale;            /* capacity and temperature times this are hundredths (100: whole); 0: 1 */
 	} adsp;
 
 	/* the microphones' codec (board: mic { }) */

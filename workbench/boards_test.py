@@ -990,7 +990,7 @@ class Generate(Sandbox):
         for line in ('.sda = 42, .scl = 43, .interrupt = 59, .reset = 58,', '.address = 0x38, .contacts = 10, .analog_enable = -1,',
                      '\t\t\t.analog_mv = 0,', '.max_x = 1080, .max_y = 2340,'):
             self.assertIn(line, table)
-        self.assertIn('sda, scl, interrupt, reset and analog-enable are different pins of the SoC', wired(reset='<43>'))
+        self.assertIn('sda, scl, interrupt, reset, analog-enable and io-enable are different pins of the SoC', wired(reset='<43>'))
         self.assertIn('different pins of the SoC', wired(sda='<256>'))
         self.assertIn('different pins of the SoC', wired(analog_enable='<59>'))
         self.assertIn('address is the chip\'s 7-bit I2C address', wired(address='<0x78>'))
@@ -1163,6 +1163,13 @@ class Generate(Sandbox):
             iommu@3da0000 { compatible = "qcom,sc7280-smmu-500", "qcom,adreno-smmu", "qcom,smmu-500", "arm,mmu-500"; };
             iommu@15000000 { compatible = "qcom,sc7280-smmu-500", "qcom,smmu-500", "arm,mmu-500"; }; }; };''')
         self.assertEqual(soc['smmu'], {'apps': 0x15000000})
+
+    def test_the_audio_subsystems_pins_are_not_the_tlmm(self):
+        # a vendor's tree: the TLMM's whole block, and after it the low-power audio subsystem's own pin controller
+        soc, board, notes = devicetree.from_dts('''/ { soc {
+            pinctrl@f000000 { compatible = "qcom,lahaina-pinctrl"; reg = <0xf000000 0x1000000>; gpio-controller; };
+            lpi_pinctrl@33c0000 { compatible = "qcom,lpi-pinctrl"; reg = <0x33c0000 0x0>; gpio-controller; }; }; };''')
+        self.assertEqual(soc['pins'], {'tlmm': 0x0f100000})
 
     def test_the_audio_dsps_memory_is_found_and_offered(self):
         source = '''/ {
@@ -1561,6 +1568,10 @@ class DeviceTree(Sandbox):
         self.assertEqual(soc['spmi'], {'core': 0xc440000, 'cnfg': 0xc40a000, 'observer': 0xe600000, 'ee': 0,
                                        'channels': 0xc600000})
         self.assertEqual(board['buttons'], {'volume_up': 0x18d, 'volume_up_name': 'GPIO6 of the PM7325'})
+        # OnePlus's: the GPIO's key is volume down (RESIN_N is volume up), and the board says the two are swapped
+        _, board, _ = devicetree.from_dts(source.replace('linux,code = <0x73>', 'linux,code = <0x72>'))
+        self.assertEqual(board['buttons'], {'volume_up': 0x18d, 'volume_up_name': 'GPIO6 of the PM7325',
+                                            'volumes_swapped': True})
         # a version 7 arbiter's node is one of its two buses: which, when it is not the first
         soc, _, _ = devicetree.from_dts(source.replace('qcom,ee = <0>;', 'qcom,ee = <0>; qcom,bus-id = <1>;'))
         self.assertEqual(soc['spmi'], {'core': 0xc440000, 'cnfg': 0xc40a000, 'observer': 0xe600000, 'ee': 0,

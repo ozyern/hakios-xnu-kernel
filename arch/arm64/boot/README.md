@@ -35,7 +35,7 @@ as when it was one file.
 | `src/xnu.h` | The kernel's own structures the loader fills in or reads. |
 | `src/base.c` | The loader's globals, memory and strings. |
 | `src/console.c` | What the loader says, on the screen and into its log; the caches. |
-| `src/logstore.c` | The log kept across runs: a raw write to a partition (phone only). |
+| `src/logstore.c` | The log kept across runs: a raw write to a partition (phone only). With `loader_show_log=1` (or `loader_show_log=WORD`: only the lines containing WORD, e.g. `buttons:`) among the boot arguments, the end of a returned kernel's log (60 lines) is also put on the screen, and a one-shot run holds there instead of resetting: the log of a phone whose `logdump` cannot be read back (no Android, no `fastboot fetch`). |
 | `src/devicetree.c` | The writer of the Apple-format device tree. |
 | `src/identity_given.c` | Which iPhone Darwin is told it runs on: the one built in (`identity.h`), or the payload's `identity` entry (`mkidentity.py --blob`), so that a loader built with the placeholder -- one that is passed around -- carries no Apple data and is given it at boot. |
 | `src/platform.h` | `struct platform`: what the loader needs to know of a machine; includes the generated `platforms.h`. |

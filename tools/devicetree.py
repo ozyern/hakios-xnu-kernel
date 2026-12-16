@@ -14,6 +14,7 @@ import re
 TSENS_MAX = 8   # a SoC's TSENS controllers, at most (HAKIOS_TSENS_MAX in drivers/board/board.h; tools/boards.py)
 
 KEY_VOLUMEUP = 0x73     # Linux's input-event-codes.h: what gpio-keys calls the key in linux,code
+KEY_VOLUMEDOWN = 0x72   # ... and volume down (on OnePlus phones the GPIO key, RESIN_N being volume up)
 
 
 class Node:
@@ -369,7 +370,9 @@ def from_dts(text, panel=None):
             soc.setdefault('clocks', {})['dispcc'] = unit_address(node)
         if any(re.fullmatch(r'qcom,.*-gcc(-.*)?|qcom,gcc-.*', c) for c in compatible) and unit_address(node):
             soc.setdefault('clocks', {})['gcc'] = unit_address(node)
-        if any(re.fullmatch(r'qcom,.*-pinctrl|qcom,.*-tlmm', c) for c in compatible) and 'gpio-controller' in node.props:
+        # (not the audio subsystem's own pins, qcom,lpi-pinctrl: lpass { } lpi below)
+        if any(re.fullmatch(r'qcom,.*-pinctrl|qcom,.*-tlmm', c) and c != 'qcom,lpi-pinctrl' for c in compatible) \
+                and 'gpio-controller' in node.props:
             reg = cells(node.props.get('reg'))
             tiles = [name for name in strings(node.props.get('reg-names')) if name in ('north', 'south', 'east', 'west', 'center')]
             if tiles:
@@ -581,7 +584,8 @@ def from_dts(text, panel=None):
         if 'gpio-keys' in compatible:
             for key in node.children:
                 code, pins = cells(key.props.get('linux,code')), cells(key.props.get('gpios'))
-                if code != [KEY_VOLUMEUP]:
+                # (OnePlus: the GPIO's key is volume down, and RESIN_N, the power-on block's second key, volume up)
+                if code not in ([KEY_VOLUMEUP], [KEY_VOLUMEDOWN]):
                     continue
                 gpios = referred(tree, key.props.get('gpios'))
                 # <&gpios N flags> in a source (the label is not a number), <phandle N flags> once compiled
@@ -594,6 +598,8 @@ def from_dts(text, panel=None):
                 # GPIO n of pinctrl@8800 has its registers at 0x8800 + 0x100 * (n - 1)
                 keys.update(volume_up=slave << 8 | ((unit_address(gpios) >> 8) + number - 1),
                             volume_up_name=f'GPIO{number} of the {pmic}')
+                if code == [KEY_VOLUMEDOWN]:
+                    keys['volumes_swapped'] = True
                 uses['volume_up'] = gpios
     wanted = ('aoss', 'ipcc', 'smem', 'smem_size', 'smem_lock')
     if all(key in ipc for key in wanted):

@@ -935,7 +935,8 @@ step_firmware(void)
 	struct elf_segment segment;
 	const uint8_t *header;
 	uint64_t size = 0, files = 0;
-	uint32_t count, hashes = 0, lowest = ~0u, highest = 0;
+	uint32_t count, hashes = 0, lowest = ~0u, highest = 0, base = ADSP_MEMORY;
+	bool relocatable = false;
 
 	announce("find the audio DSP's image in the small image or on the root, and check it against its own header");
 	image_forget();
@@ -951,6 +952,30 @@ step_firmware(void)
 		printf("adsp: %u: adsp.mdt is not such a header (%llu bytes)\n", step, size);
 		goto fail;
 	}
+	/*
+	 * A relocatable image (bit 27 of a loaded segment's flags: Linux's QCOM_MDT_RELOCATABLE, qcom_mdt_loader.c) is linked
+	 * for addresses of its own and goes wherever the DSP's memory is: its segments keep their distances from its lowest
+	 * address, which lands at the memory's start. The OnePlus 9 Pro's is linked at 0x87300000 and reserved 0x86100000
+	 * (16.12), the same 0x2100000 bytes; TrustZone is told the memory's place (step 4), as Linux tells it.
+	 */
+	{
+		uint32_t linked = ~0u;
+
+		for (uint32_t i = 0; i < count; i++) {
+			mdt_segment(header, i, &segment);
+			if (mdt_loaded(&segment)) {
+				relocatable = relocatable || (segment.flags & (1u << 27)) != 0;
+				linked = segment.paddr < linked ? segment.paddr : linked;
+			}
+		}
+		if (relocatable && linked != ~0u) {
+			base = linked;
+			if (base != ADSP_MEMORY) {
+				printf("adsp: %u: the image is relocatable, linked at %#x: it is put at the DSP's memory, %#x\n", step, base,
+				    ADSP_MEMORY);
+			}
+		}
+	}
 	for (uint32_t i = 0; i < count; i++) {
 		char name[16];
 
@@ -958,19 +983,19 @@ step_firmware(void)
 		if (!mdt_loaded(&segment)) {
 			continue;
 		}
-		if (!mdt_within(&segment, ADSP_MEMORY, ADSP_MEMORY_SIZE)) {
+		if (!mdt_within(&segment, base, ADSP_MEMORY_SIZE)) {
 			printf("adsp: %u: segment %u (%#x, %#x bytes) is not within the DSP's memory\n", step, i, segment.paddr,
 			    segment.memory_size);
 			goto fail;
 		}
 		for (uint32_t j = 0; j < image.segments; j++) {
-			if (!mdt_apart(segment.paddr - ADSP_MEMORY, segment.memory_size, image.segment[j].at, image.segment[j].memory_size)) {
+			if (!mdt_apart(segment.paddr - base, segment.memory_size, image.segment[j].at, image.segment[j].memory_size)) {
 				printf("adsp: %u: segment %u (%#x, %#x bytes) is loaded over one before it\n", step, i, segment.paddr,
 				    segment.memory_size);
 				goto fail;
 			}
 		}
-		image.segment[image.segments].at = segment.paddr - ADSP_MEMORY;
+		image.segment[image.segments].at = segment.paddr - base;
 		image.segment[image.segments].file_size = segment.file_size;
 		image.segment[image.segments].memory_size = segment.memory_size;
 		image.segment[image.segments].file = NULL;
@@ -996,14 +1021,14 @@ step_firmware(void)
 		highest = segment.paddr + segment.memory_size > highest ? segment.paddr + segment.memory_size : highest;
 		image.segments++;
 	}
-	if (image.segments == 0 || lowest != ADSP_MEMORY || !mdt_header_whole(header, count, size, &hashes)) {
+	if (image.segments == 0 || lowest != base || !mdt_header_whole(header, count, size, &hashes)) {
 		printf("adsp: %u: not what TrustZone takes: %u segments to load, the lowest at %#x; the header file has %llu bytes, "
 		    "the header %u and the hashes %u\n", step, image.segments, lowest, size, 52 + 32 * count, hashes);
 		goto fail;
 	}
 	image.header = header;
 	image.header_size = size;
-	image.size = ((highest + 0xfff) & ~0xfffu) - ADSP_MEMORY;
+	image.size = ((highest + 0xfff) & ~0xfffu) - base;
 	printf("adsp: %u: the image is whole (%s): a header of %llu bytes (%u of hashes), %u segments, %llu bytes of files, %#x "
 	    "bytes of the DSP's %#x from %#x\n", step, from_root ? "from /fw on the root" : "from the small image", size, hashes,
 	    image.segments, files, image.size, ADSP_MEMORY_SIZE, ADSP_MEMORY);
@@ -2703,11 +2728,18 @@ apr_ask(uint8_t service, uint32_t opcode, const void *payload, uint32_t length, 
 #define BATT_CAPACITY           4
 #define BATT_VOLT_NOW           7
 #define BATT_CURR_NOW           9
-#define BATT_TEMP               13              /* hundredths of a degree: 3900 when Android says 39.0 */
-#define BATT_CHG_COUNTER        15              /* the charge in the battery now, uAh */
-#define BATT_CYCLE_COUNT        16
-#define BATT_CHG_FULL_DESIGN    17              /* 5000000 uAh */
-#define BATT_CHG_FULL           18              /* the full charge as the fuel gauge has learnt it, uAh */
+/*
+ * From the temperature on, the numbers are the firmware's: those above are redwood's, one past Linux's; a board with
+ * adsp { battmgr-linux-numbers; } has Linux's own (qcom_battmgr.c, sm8350: the OnePlus 9 Pro's, read with battmgr=2 on
+ * 16.12: 12 the temperature 25, 15 the cycles 5, 16 and 17 the charges), and battmgr_shift is then 1 less.
+ */
+static uint32_t battmgr_shift = 1;
+static uint32_t battmgr_unit_scale = 1;         /* board adsp { battmgr-unit-scale }: 100 when capacity and temperature are whole */
+#define BATT_TEMP               (12 + battmgr_shift)    /* hundredths of a degree: 3900 when Android says 39.0 */
+#define BATT_CHG_COUNTER        (14 + battmgr_shift)    /* the charge in the battery now, uAh */
+#define BATT_CYCLE_COUNT        (15 + battmgr_shift)
+#define BATT_CHG_FULL_DESIGN    (16 + battmgr_shift)    /* 5000000 uAh */
+#define BATT_CHG_FULL           (17 + battmgr_shift)    /* the full charge as the fuel gauge has learnt it, uAh */
 #define USB_VOLT_NOW            1               /* uV */
 #define USB_CURR_NOW            3               /* uA, what the port gives */
 #define USB_TYPE                6               /* Linux's POWER_SUPPLY_USB_TYPE_*: 1 here, a computer's port */
@@ -2854,10 +2886,10 @@ battmgr_thread(__unused void *parameter, __unused wait_result_t result)
 				(void)battmgr_get(BATTMGR_BATTERY_GET, BATT_CHG_FULL_DESIGN, &design);
 				(void)battmgr_get(BATTMGR_BATTERY_GET, BATT_CYCLE_COUNT, &cycles);
 			}
-			b.percent_hundredths = (int32_t)capacity;
+			b.percent_hundredths = (int32_t)(capacity * battmgr_unit_scale);
 			b.voltage_uv = (int32_t)volt;
 			b.current_ua = (int32_t)curr;
-			b.temperature_hundredths = (int32_t)temp;
+			b.temperature_hundredths = (int32_t)temp * (int32_t)battmgr_unit_scale;
 			b.present = present != 0;
 			b.external = usb != 0;
 			b.status = (int32_t)status;
@@ -3360,6 +3392,8 @@ hakios_adsp_init(void)
 	if (board->adsp.charge_counter_divisor != 0) {
 		charge_counter_divisor = board->adsp.charge_counter_divisor;
 	}
+	battmgr_shift = board->adsp.battmgr_linux_numbers ? 0 : 1;
+	battmgr_unit_scale = board->adsp.battmgr_unit_scale != 0 ? board->adsp.battmgr_unit_scale : 1;
 	if (last_step == 0) {
 		/* all of it, on a thread of its own, and left up */
 		last_step = STEPS;

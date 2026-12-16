@@ -257,6 +257,23 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
 		}
 	}
 	for (const char *c = pi.cmdline; *c; c++) {
+		if (starts_with(c, "loader_show_log=")) {
+			uint64_t n = 0;
+			show_log_on_screen = 1;
+			for (c += 16; *c != 0 && *c != ' ' && n + 1 < sizeof(show_log_filter); c++) {
+				show_log_filter[n++] = *c;
+			}
+			show_log_filter[n] = 0;
+			if (n == 1 && show_log_filter[0] == '1') {
+				show_log_filter[0] = 0;
+			}
+			if (n == 1 && show_log_filter[0] == '0') {
+				show_log_on_screen = 0, show_log_filter[0] = 0;
+			}
+			break;
+		}
+	}
+	for (const char *c = pi.cmdline; *c; c++) {
 		if (starts_with(c, "loader_return_after=")) {
 			for (c += 20; *c >= '0' && *c <= '9'; c++) {
 				kernel_budget = kernel_budget * 10 + (uint64_t)(*c - '0');

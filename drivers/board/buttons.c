@@ -621,6 +621,15 @@ hakios_buttons_init(void)
 	if (board->buttons.volume_up_name != NULL) {
 		pin.name = board->buttons.volume_up_name;
 	}
+	if (board->buttons.volumes_swapped) {
+		/* (OnePlus: RESIN_N is volume up, the GPIO volume down) "volume_up" stays the GPIO's key and "volume_down"
+		 * RESIN_N's -- what each reports, and its name in the log, change places */
+		volume_up.record = HAKIOS_BUTTON_VOLUME_DOWN;
+		volume_up.name = "volume down";
+		volume_down.record = HAKIOS_BUTTON_VOLUME_UP;
+		volume_down.name = "volume up";
+		printf("buttons: volumes swapped (board): RESIN_N is volume up, %s volume down\n", pin.name);
+	}
 	PE_parse_boot_argn("buttons_steps", &steps, sizeof(steps));
 	if (steps == 0) {
 		return;

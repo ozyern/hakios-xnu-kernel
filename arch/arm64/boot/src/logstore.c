@@ -103,11 +103,79 @@ static int hc_log_skips;                /* logs not written this run (said twice
 static void hc_print_state(const char *when);
 static void hc_take_back(const char *when);
 
+/* loader_show_log=1: the end of a returned kernel's log is also put on the screen, for a phone whose logdump cannot be
+ * read back (no Android to read it from). loader_show_log=WORD: only the lines that contain WORD (e.g. "buttons:"). */
+static int show_log_on_screen;
+static char show_log_filter[32];
+
+static int
+line_has(const char *line, uint64_t len, const char *word)
+{
+	for (uint64_t i = 0; i < len; i++) {
+		uint64_t k = 0;
+		while (word[k] != 0 && i + k < len && line[i + k] == word[k]) {
+			k++;
+		}
+		if (word[k] == 0) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static void
+show_log_tail(const char *klog, uint64_t klog_len)
+{
+	uint64_t at, lines = 0, bytes = 0, end;
+
+	while (klog_len != 0 && klog[klog_len - 1] == 0) {
+		klog_len--;
+	}
+	/* walk back line by line, counting the lines that will be shown */
+	at = end = klog_len;
+	while (at > 0 && bytes < 6000 && lines < 60) {
+		uint64_t start = end;
+		while (start > 0 && klog[start - 1] != '\n') {
+			start--;
+		}
+		if (show_log_filter[0] == 0 || line_has(klog + start, end - start, show_log_filter)) {
+			lines++;
+			bytes += end - start + 1;
+		}
+		at = start;
+		if (start == 0) {
+			break;
+		}
+		end = start - 1;
+	}
+	print("\n== THE KERNEL LOG'S LAST %d LINES%s%s (loader_show_log) ==\n", lines,
+	    show_log_filter[0] ? " WITH " : "", show_log_filter);
+	for (uint64_t i = at; i < klog_len;) {
+		uint64_t e = i;
+		while (e < klog_len && klog[e] != '\n') {
+			e++;
+		}
+		if (show_log_filter[0] == 0 || line_has(klog + i, e - i, show_log_filter)) {
+			for (uint64_t j = i; j < e; j++) {
+				if (klog[j] != 0) {
+					put_char(klog[j]);
+				}
+			}
+			put_char('\n');
+		}
+		i = e + 1;
+	}
+	print("== END ==\n");
+}
+
 static void
 write_logs(const char *klog, uint64_t klog_len)
 {
 	efi_block_io *bio = find_log_partition();
 
+	if (show_log_on_screen && klog != NULL && klog_len != 0) {
+		show_log_tail(klog, klog_len);
+	}
 
 	compose_logs(klog, klog_len);
 	if (bio == NULL) {

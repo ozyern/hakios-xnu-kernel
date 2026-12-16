@@ -174,6 +174,28 @@ three_keys(void)
 	no_write();
 }
 
+/* a board whose volume keys are the other way round (OnePlus: RESIN_N volume up, the GPIO volume down): the same
+ * reads, the two volume records changing places */
+static void
+volumes_swapped(void)
+{
+	static struct hakios_board copy;
+
+	phone("phone-cmd");
+	copy = *hakios_board();
+	copy.buttons.volumes_swapped = 1;
+	found = &copy;
+	boot_args = "buttons=1";
+	hakios_buttons_init();
+	WAIT_FOR(logged("step 5: watching power volume-up volume-down"), 3000);
+	CHECK(logged("buttons: volumes swapped (board): RESIN_N is volume up, GPIO6 of the PM8350 volume down"),
+	    "the swap is said: %s", log_text);
+	press_and_release(power_down, pon_up, HAKIOS_BUTTON_LOCK, "power");
+	press_and_release(volume_down_down, pon_up, HAKIOS_BUTTON_VOLUME_UP, "RESIN_N, volume up on this board");
+	press_and_release(volume_up_down, volume_up_up, HAKIOS_BUTTON_VOLUME_DOWN, "the GPIO, volume down on this board");
+	no_write();
+}
+
 /* the pin's only channel is another system's: reading takes no channel of one's own, so it is read
  * through that one (and nothing is written through it) */
 static void
@@ -709,7 +731,7 @@ int
 main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*run)(void); } scenarios[] = {
-		{ "three_keys", three_keys }, { "only_another_systems_channel", only_another_systems_channel }, { "another_wiring", another_wiring }, { "with_the_touch_screen", with_the_touch_screen }, { "off_when_told", off_when_told },
+		{ "three_keys", three_keys }, { "volumes_swapped", volumes_swapped }, { "only_another_systems_channel", only_another_systems_channel }, { "another_wiring", another_wiring }, { "with_the_touch_screen", with_the_touch_screen }, { "off_when_told", off_when_told },
 		{ "not_with_the_touch_screen_off", not_with_the_touch_screen_off }, { "two_held_at_start", two_held_at_start },
 		{ "power_held_at_start", power_held_at_start },
 		{ "held_at_start", held_at_start }, { "one_look_is_not_a_press", one_look_is_not_a_press },
