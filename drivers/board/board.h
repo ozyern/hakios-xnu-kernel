@@ -301,9 +301,11 @@ struct hakios_board {
 		uint32_t serial_engine, wrapper;
 		uint32_t clocks[3], clock_source, vote_register;
 		uint8_t votes[5], uart_pins[4], uart_function, sw_ctrl;
-		uint16_t enable_ppid;
+		uint16_t enable_ppid;           /* BT_EN on a PMIC GPIO: (sid << 8) | (base >> 8); 0: on a TLMM pin instead */
+		uint16_t enable_pin;            /* BT_EN on a TLMM pin, its number + 1; 0: on the PMIC GPIO */
+		bool keep_supplies;             /* the supplies' votes never withdrawn: rails shared with the rest of the phone */
 		uint8_t supply_count;
-		const char *supplies[8], *rf_clock;
+		const char *supplies[8], *rf_clock;     /* rf_clock NULL: the radio has its own crystal (QCA6490) */
 		uint16_t supply_mv[8];
 		/* the controller's firmware in the small image: its directory (NULL: "fw"), its patch and its configuration
 		 * (NULL: none, the controller runs its ROM) */

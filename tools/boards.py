@@ -151,8 +151,9 @@ BOARD_SCHEMA = {
                   'analog_enable': (int, False), 'io_enable': (int, False)},
     'bluetooth': {'serial_engine': (int, True), 'wrapper': (int, True), 'clocks': ([int], True),
                   'clock_source': (int, True), 'vote_register': (int, True), 'votes': ([int], True),
-                  'uart_pins': ([int], True), 'uart_function': (int, True), 'enable_ppid': (int, True),
-                  'sw_ctrl': (int, True), 'supplies': ([str], True), 'supply_mv': ([int], True), 'rf_clock': (str, True),
+                  'uart_pins': ([int], True), 'uart_function': (int, True), 'enable_ppid': (int, False),
+                  'enable_pin': (int, False), 'sw_ctrl': (int, True), 'supplies': ([str], True), 'supply_mv': ([int], True),
+                  'rf_clock': (str, False), 'keep_supplies': (bool, False),
                   'firmware': (str, False), 'rampatch': (str, False), 'nvm': (str, False)},
     'bt_wcn6750': {'serial_engine': (int, True), 'wrapper': (int, True)},
     'speaker': {'sda': (int, True), 'scl': (int, True), 'addresses': ([int], True), 'interrupts': ([int], True),
@@ -579,9 +580,13 @@ def bluetooth_problems(where, bt, problems):
         problems.add(where, 'uart_pins (CTS RTS TX RX) and sw_ctrl are five distinct TLMM pins, 0 to 255')
     if not 1 <= bt['uart_function'] <= 15:
         problems.add(where, 'uart_function is a TLMM alternate function, 1 to 15')
-    if not 0 < bt['enable_ppid'] <= 0xfff or bt['enable_ppid'] & 0xff < 0x88:
+    if ('enable_ppid' in bt) == ('enable_pin' in bt):
+        problems.add(where, 'BT_EN is one of enable_ppid (a PMIC GPIO) or enable_pin (a TLMM pin), not both, not neither')
+    elif 'enable_ppid' in bt and (not 0 < bt['enable_ppid'] <= 0xfff or bt['enable_ppid'] & 0xff < 0x88):
         problems.add(where, 'enable_ppid is a PMIC GPIO PPID (sid << 8 | base >> 8)')
-    names = bt['supplies'] + [bt['rf_clock']]
+    elif 'enable_pin' in bt and (not 0 <= bt['enable_pin'] <= 255 or bt['enable_pin'] in pins):
+        problems.add(where, 'enable_pin is a TLMM pin, 0 to 255, not one of uart_pins or sw_ctrl')
+    names = bt['supplies'] + ([bt['rf_clock']] if 'rf_clock' in bt else [])
     if not 1 <= len(bt['supplies']) <= 8 or len(names) != len(set(names)) or any(not re.fullmatch(r'[A-Za-z0-9_]{1,8}', n) for n in names):
         problems.add(where, 'supplies and rf_clock are distinct command database names, 1 to 8 characters; at most eight supplies')
     if len(bt['supplies']) != len(bt['supply_mv']) or any(not 1 <= n <= 5000 for n in bt['supply_mv']):
@@ -1120,11 +1125,17 @@ def table_text(socs, boards):
         if bt:
             out.append('\t\t.bluetooth = {')
             for key in ('serial_engine', 'wrapper', 'clock_source', 'vote_register', 'uart_function', 'enable_ppid', 'sw_ctrl'):
-                out.append(f'\t\t\t.{key} = {bt[key]:#x},')
+                if key in bt:
+                    out.append(f'\t\t\t.{key} = {bt[key]:#x},')
+            if 'enable_pin' in bt:
+                out.append(f'\t\t\t.enable_pin = {bt["enable_pin"] + 1},')
+            if bt.get('keep_supplies'):
+                out.append('\t\t\t.keep_supplies = true,')
             for key in ('clocks', 'votes', 'uart_pins', 'supply_mv'):
                 out.append(f'\t\t\t.{key} = {{ {", ".join(str(n) for n in bt[key])} }},')
             out.append(f'\t\t\t.supply_count = {len(bt["supplies"])}, .supplies = {{ {", ".join(c_string(n) for n in bt["supplies"])} }},')
-            out.append(f'\t\t\t.rf_clock = {c_string(bt["rf_clock"])},')
+            if 'rf_clock' in bt:
+                out.append(f'\t\t\t.rf_clock = {c_string(bt["rf_clock"])},')
             files = ', '.join(f'.{key} = {c_string(bt[key])}' for key in ('firmware', 'rampatch', 'nvm') if key in bt)
             out.append((f'\t\t\t{files},\n' if files else '') + '\t\t},')
         wcn = board.get('bt_wcn6750')

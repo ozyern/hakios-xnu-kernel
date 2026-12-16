@@ -1,5 +1,6 @@
 #include "arcturus-engine/command.hpp"
 #include "arcturus-engine/texture.hpp"
+#include "arcturus-engine/a6xx.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -804,9 +805,11 @@ std::shared_ptr<Texture> CommandQueue::nullTexture(std::string* why) {
 }
 
 namespace {
-// the A635's SP cores and fibers an SP (freedreno_devices.py, the 7c+ Gen 3 entry: num_ccu 2, fibers_per_sp 128 * 2 * 16)
-constexpr uint32_t kSpCores = 2;
-constexpr uint32_t kFibersPerSp = 128 * 2 * 16;
+// the chip's SP cores and fibers an SP (a6xx.hpp: 2 on the A635, 3 on the A660; fibers_per_sp 128 * 2 * 16 on both).
+// Mesa sizes private memory per_sp_size * num_sp_cores: with 2 here on the A660, the third SP's spills ran past the
+// buffer, and heavy shaders (iOS 27's MercuryPosterExtension wallpaper) came out with black streaks (16.12).
+constexpr uint32_t kSpCores = a6xx::kNumSpCores;
+constexpr uint32_t kFibersPerSp = a6xx::kFibersPerSp;
 }  // namespace
 
 std::shared_ptr<Buffer> CommandQueue::privateMemory(uint32_t bytes, bool perWave, PrivateMemory* out, std::string* why) {

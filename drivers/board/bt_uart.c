@@ -33,6 +33,7 @@ static struct hakios_cc gcc_cc = { .name = "gcc" };
 static struct hakios_cc_journal gcc_votes;      /* the votes clocks_on() added: dropped at cleanup */
 static unsigned rails_added;
 static bool rf_added;
+static uint32_t saved_enable_pin;          /* BT_EN's TLMM configuration before us (enable-pin) */
 #define W (&hakios_board()->bluetooth)
 #define HAKIOS_TLMM tlmm
 #include "tlmm.h"
@@ -107,7 +108,7 @@ resources(void)
 		hakios_say("bt-uart: invalid command database\n");
 		return false;
 	}
-	for (unsigned i = 0; i <= W->supply_count; i++) {
+	for (unsigned i = 0; i < W->supply_count + (W->rf_clock != NULL); i++) {
 		const char *name = i == W->supply_count ? W->rf_clock : W->supplies[i];
 		uint32_t address = hakios_cmd_db_address(header, hakios_board()->rpmh.cmd_db_size, name);
 
@@ -180,6 +181,12 @@ inspect(void)
 	} else if (!engine_ready()) {
 		return false;
 	}
+	if (W->enable_pin != 0) {
+		saved_enable_pin = rd(GPIO_CFG(W->enable_pin - 1));
+		hakios_say("bt-uart: BT_EN is TLMM gpio%u: cfg %#x level %u\n", W->enable_pin - 1, saved_enable_pin,
+		    gpio_get(W->enable_pin - 1));
+		return resources();
+	}
 	if (!mapped) {
 		hakios_say("bt-uart: unsupported SPMI arbiter version %#x; stopping\n", arb.version);
 		return false;
@@ -227,27 +234,36 @@ power_on(void)
 		hakios_say("bt-uart: supply %s %u mV on\n", W->supplies[i], W->supply_mv[i]);
 		/* Remember even an unacknowledged request: it may have reached the resource. */
 		rails_added = i + 1;
-		if (!rpmh_write(address, value, W->supplies[i][0] == 'L' ? 3 : 2)) {
+		if (!rpmh_write(address, value, (W->supplies[i][0] | 0x20) == 'l' ? 3 : 2)) {
 			return false;
 		}
 	}
-	uint32_t address = rf_clock + 4, value = 1;
+	if (W->rf_clock != NULL) {
+		uint32_t address = rf_clock + 4, value = 1;
 
-	rf_added = true;
-	hakios_say("bt-uart: RF clock %s on\n", W->rf_clock);
-	if (!rpmh_write(&address, &value, 1)) {
-		return false;
+		rf_added = true;
+		hakios_say("bt-uart: RF clock %s on\n", W->rf_clock);
+		if (!rpmh_write(&address, &value, 1)) {
+			return false;
+		}
 	}
 	/* Controller power/reset timing from the vendor Bluetooth power sequence. */
 	sleep_ms(5);
 	enable_changed = true;
 	hakios_say("bt-uart: BT_EN low for 10 ms\n");
-	if (!pmic_write(0x44, 0) || !pmic_write(0x40, 1) || !pmic_write(0x46, 0x80)) {
-		return false;
-	}
-	sleep_ms(10);
-	if (!pmic_write(0x44, 0x80)) {
-		return false;
+	if (W->enable_pin != 0) {
+		gpio_set(W->enable_pin - 1, false);
+		gpio_configure(W->enable_pin - 1, 0, PULL_NONE, 2, true);
+		sleep_ms(10);
+		gpio_set(W->enable_pin - 1, true);
+	} else {
+		if (!pmic_write(0x44, 0) || !pmic_write(0x40, 1) || !pmic_write(0x46, 0x80)) {
+			return false;
+		}
+		sleep_ms(10);
+		if (!pmic_write(0x44, 0x80)) {
+			return false;
+		}
 	}
 	hakios_say("bt-uart: BT_EN high\n");
 	pins_changed = true;
@@ -725,7 +741,12 @@ static void
 bt_cleanup(void)
 {
 	if (enable_changed) {
-		(void)pmic_write(0x44, 0);
+		if (W->enable_pin != 0) {
+			gpio_set(W->enable_pin - 1, false);
+			wr(GPIO_CFG(W->enable_pin - 1), saved_enable_pin);
+		} else {
+			(void)pmic_write(0x44, 0);
+		}
 		enable_changed = false;
 		hakios_say("bt-uart: BT_EN low at quiesce\n");
 	}
@@ -768,6 +789,15 @@ bt_cleanup(void)
 		hakios_say("bt-uart: RF clock vote off\n");
 		(void)rpmh_write(&address, &zero, 1);
 		rf_added = false;
+	}
+	/*
+	 * keep-supplies: rails this processor shares with other parts (the 9 Pro's S10B is its 1.8 V I/O rail): our vote is
+	 * the processor's vote, and withdrawing it takes the rail from everything else of ours on it (withdrawing the touch
+	 * screen's LDO C8 hung that phone). The controller is off with BT_EN low; the rails stay as they were asked for.
+	 */
+	if (W->keep_supplies && rails_added) {
+		hakios_say("bt-uart: supplies kept (keep-supplies)\n");
+		rails_added = 0;
 	}
 	while (rails_added) {
 		uint32_t address = rail[--rails_added] + 4, zero = 0;
@@ -965,8 +995,8 @@ hakios_bt_uart_init(void)
 	}
 	const struct hakios_board *b = hakios_board();
 
-	if (!W->serial_engine || !W->wrapper || !W->supply_count || W->supply_count > 8 || !W->rf_clock ||
-	    !b->clocks.gcc || !b->pins.tlmm || !b->rpmh.rsc || !b->rpmh.cmd_db || !b->spmi.channels) {
+	if (!W->serial_engine || !W->wrapper || !W->supply_count || W->supply_count > 8 ||
+	    !b->clocks.gcc || !b->pins.tlmm || !b->rpmh.rsc || !b->rpmh.cmd_db || (W->enable_pin == 0 && !b->spmi.channels)) {
 		hakios_say("bt-uart: incomplete bluetooth { }, clocks { }, pins { }, rpmh { } or spmi { }\n");
 		return;
 	}

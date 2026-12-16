@@ -22,8 +22,10 @@ RAM. It needs an unlocked bootloader.
 | CPU frequency | `cpufreq-epss` / `cpufreq=1` | brought up; `cpufreq=1` made backboardd crash, so `cpufreq=0` |
 | Brightness | `backlight { }` / `backlight=` | not done (the bootloader's level stays) |
 | Temperature | `thermal { }` / `thermal=` | not done |
-| GPU | `gpu-a660` / `gpu=1 metal=1 metal_not=SpringBoard` | iOS draws on the Adreno 660, seen 2026-12-16 (Settings, widgets, icons): only with SpringBoard kept off the GPU. Black lines on screen were the UBWC bank bit (fixed in adreno.c, to be confirmed on the phone); still laggy |
-| Sound, camera, Wi-Fi, haptics | | not done (the audio DSP runs, for the battery) |
+| GPU | `gpu-a660` / `gpu=1 metal=1 metal_not=SpringBoard` | iOS draws on the Adreno 660, seen 2026-12-16 (Settings, widgets, icons, Safari, touch working alongside): only with SpringBoard kept off the GPU. Black bars remained on iOS 27's poster wallpaper (MercuryPosterExtension) with UBWC and GMEM off, none on a plain one; ArcturusEngine's private memory was sized for the A635's 2 SPs (now `a6xx::kNumSpCores`, 3), not yet seen on the phone. Icons were missing in some runs (unresolved). `adreno_speed=5`: 840 MHz |
+| Bluetooth | `bluetooth-wcn-uart` / `bt=2` | wired for the QCA6490 (UART QUP 2 SE 4, BT_EN gpio 65), linux-firmware's `hpbtfw21.tlv` and `hpnv21.bin` in `fw/`: not yet seen on the phone |
+| Wi-Fi | | not done: the QCA6490 is on PCIe 0, which needs a PCIe host, MHI and ath11k's PCI path |
+| Sound, camera, haptics | | not done (the audio DSP runs, for the battery) |
 
 `tools/boards.py status lemonadep` on the main branch lists every feature with what it still needs.
 

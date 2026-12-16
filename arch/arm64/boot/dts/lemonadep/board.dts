@@ -9,7 +9,7 @@
 
 	// A feature is listed once its driver is to be tried on this board (Documentation/porting.md goes
 	// through them in the order to try). buttons-pmic and touch-s3908: seen working (15.12).
-	features = "buttons-pmic", "touch-s3908", "gpu-a660", "cpufreq-epss", "ddr-rpmh", "adsp";
+	features = "buttons-pmic", "touch-s3908", "gpu-a660", "cpufreq-epss", "ddr-rpmh", "adsp", "bluetooth-wcn-uart";
 	                                        // gpu-a660: seen drawing (15.12) with gpu=1, adreno_counter=0
 
 	// The panel: qcom,mdss_dsi_samsung_amb670yf01_dsc_cmd ("samsung amb670yf01 dsc cmd mode panel")
@@ -53,6 +53,32 @@
 		io-enable = <197>;
 	};
 
+	// Bluetooth, for the feature "bluetooth-wcn-uart": a QCA6490 (the tree's bt_qca6490 and qcom,cnss-qca6490;
+	// Linux's WCN6855 family, as sm8450-hdk.dts powers it). Its UART is qcom,qup_uart@890000 (QUP 2's SE 4, "uart18"
+	// in Linux), pins 68 CTS, 69 RTS, 70 TX, 71 RX, function qup18 (1). BT_EN is TLMM gpio 65 (qcom,bt-reset-gpio),
+	// sw-ctrl gpio 153; WLAN_EN (gpio 64) is left alone. GCC: gcc-sm8350.c, wrap2 s4 (halt 0x1e4cc, RCG 0x1e4d0),
+	// wrap_2 m/s AHB (0x1e004, 0x1e008), votes in 0x52010: core_2x 3, core 0, m_ahb 2, s_ahb 1, s4 8. Supplies, the
+	// tree's (io S10B 1.8 V, wlan-aon S2E, aon/dig S11B 0.95 V, rfa1 S1C 1.88 V, rfa2 S12B 1.35 V, antenna switch L7E
+	// 2.8 V); no RF clock (the tree names none). keep-supplies: S10B and S11B feed the rest of the phone. Firmware:
+	// linux-firmware's qca/hpbtfw21.tlv and hpnv21.bin (the phone's bluetooth partition was not dumped).
+	bluetooth {
+		serial-engine = <0x890000>;
+		wrapper = <0x8c0000>;
+		clocks = <0x1e004 0x1e008 0x1e4cc>;
+		clock-source = <0x1e4d0>;
+		vote-register = <0x52010>;
+		votes = <3 0 2 1 8>;
+		uart-pins = <68 69 70 71>;
+		uart-function = <1>;
+		enable-pin = <65>;
+		sw-ctrl = <153>;
+		supplies = "smpb10", "smpe2", "smpb11", "smpc1", "smpb12", "ldoe7";
+		supply-mv = <1800 950 950 1880 1350 2800>;
+		keep-supplies;
+		rampatch = "hpbtfw21.tlv";
+		nvm = "hpnv21.bin";
+	};
+
 	// The GPU, for the feature "gpu-a660" (being brought up with adreno=N: steps 1 to 9 seen working, 15.12;
 	// the run ends early in step 10, writing the GMU's memory, with adreno_counter=0). From qcom,kgsl-3d0@3d00000
 	// of the phone's tree: qcom,chipid 0x06060001 (an Adreno 660), qcom,highest-bank-bit 16 (LPDDR5), the speed bin in
@@ -67,6 +93,7 @@
 		gmem-kb = <1024>;
 		primitive-fifo = <0x00300200>;
 		hang-cycles = <0xcfffff>;
+		uche-cmdq-config = <0x66906>;	// Linux a6xx_hw_init, the A660 family: dual queue, almost-full off
 		speed-fuse = <0x17b>;
 		gaming-fuse = <0x17b>;
 		highest-bank-bit = <16>;
