@@ -22,9 +22,27 @@
   },
   "bootargs": [
     "launchd_unsecure_cache=1",
-    "cpus=1",
+    "atm_diagnostic_config=0x20000000",
+    "cpus=8",
+    "bootcpu=4",
+    "root_apfs=ufs_userdata",
+    "ufs=2",
+    "touchscreen=1",
+    "buttons=1",
+    "adsp=1",
+    "cpufreq=0",
     "thermal=0",
-    "gpu=0"
+    "backlight=0",
+    "gpu=0",
+    "metal=0",
+    "adreno_counter=0",
+    "wifi=0",
+    "ddr=0",
+    "sound=0",
+    "cam=0",
+    "haptic=0",
+    "sensors=0",
+    "arcturus_hud=0"
   ],
   "apple": {
     "name": "iPhone 11",
@@ -32,6 +50,6 @@
     "system": "iOS",
     "build": "24B119"
   },
-  "notes": "Not yet booted. The bootloader lights the panel in its default timing, fhd_sdc_60: 1080x2412 (the panel also does 1440x3216). framebuffer 0xE4D00000: the tree's cont_splash_region and Mu-Silicium's lemonade port; not yet confirmed by the loader's log. The panel is behind a Pixelworks Iris display processor. UEFI: Mu-Silicium has no lemonadep port; its OnePlus 9 (lemonade) port is the base.",
+  "notes": "Boots iOS 27 (24B119) to the home screen from its own flash, seen 2026-12-16: the system on the userdata partition, OpenDuet started with fastboot boot (arch/arm64/boot/dts/lemonadep/README.md). Touch, buttons and the battery (from the audio DSP, adsp=1) work; the GPU runs iOS's first submissions but the window server stops after them, so gpu=0 for now. cpus=8 leaves core 0 to the resident loader (ufs=2). The bootloader lights the panel at 1080x2412 (fhd_sdc_60); framebuffer 0xE4D00000; the panel is behind a Pixelworks Iris display processor.",
   "framebuffer": "0xE4D00000"
 }

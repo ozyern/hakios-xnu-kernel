@@ -544,6 +544,8 @@ class Check(Sandbox):
                 ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t};\n};\n', None),
                 ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t\tcharge-counter-divisor = <100>;\n\t};\n};\n', None),
                 ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t\tcharge-counter-divisor = <0>;\n\t};\n};\n', 'must not be 0'),
+                ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t\tbattmgr-linux-numbers;\n\t\tbattmgr-unit-scale = <100>;\n\t};\n};\n', None),
+                ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t\tbattmgr-unit-scale = <3>;\n\t};\n};\n', '10 (tenths) or 100'),
                 ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000001>;\n\t};\n};\n', 'whole pages'),
                 ('/ {\n\tadsp {\n\t\tfirmware = "/fw/../etc";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t};\n};\n', 'without slashes'),
                 ('/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700123>;\n\t\tmemory-size = <0x3000000>;\n\t};\n};\n', 'on a page'),
@@ -557,7 +559,12 @@ class Check(Sandbox):
                     self.assertIn(reason, self.problems())
         path.write_text(listed + '/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n\t};\n};\n')
         self.assertIn('.adsp = { .firmware = "fw-audio-phone", .memory = 0x86700000, .memory_size = 0x03000000, '
-                      '.charge_counter_divisor = 1 },',
+                      '.charge_counter_divisor = 1, .battmgr_linux_numbers = 0, .battmgr_unit_scale = 1 },',
+                      boards.table_text(*boards.load()))
+        # a battery manager numbered as Linux's, in whole percent and degrees (the OnePlus 9 Pro's)
+        path.write_text(listed + '/ {\n\tadsp {\n\t\tfirmware = "fw-audio-phone";\n\t\tmemory = <0x86700000>;\n\t\tmemory-size = <0x3000000>;\n'
+                        '\t\tbattmgr-linux-numbers;\n\t\tbattmgr-unit-scale = <100>;\n\t};\n};\n')
+        self.assertIn('.charge_counter_divisor = 1, .battmgr_linux_numbers = 1, .battmgr_unit_scale = 100 },',
                       boards.table_text(*boards.load()))
 
     def test_a_gpu_is_described_in_full(self):
