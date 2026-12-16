@@ -93,11 +93,18 @@ def avb_of(p: dict) -> dict:
             'KernelCmdline': list(stock['kernel_cmdline'])}
 
 
+def fastboot_products(p: dict) -> str:
+    """The names the phone's fastboot may give itself: the dump's codename, and the profile's fastboot_product when the
+    bootloader says another (the OnePlus 9 Pro's is lahaina, not oneplus9pro): a comma-separated list."""
+    other = ((p.get('known') or {}).get('boot') or {}).get('fastboot_product')
+    return p['codename'] + (f',{other}' if other and other != p['codename'] else '')
+
+
 def make_config(p: dict, args: list[str], dtb_from: str, firmware: list[dict], resident: bool = False) -> dict:
     screen = OcRamDiskLib.screen_of(p['display'].get('width'), p['display'].get('height'), C.console_scale(args))
     return {
         'Booter': {
-            'Fastboot': {'Product': p['codename'], 'HeaderVersion': header_version(p), 'OsVersion': p['boot']['os_version'],
+            'Fastboot': {'Product': fastboot_products(p), 'HeaderVersion': header_version(p), 'OsVersion': p['boot']['os_version'],
                          'Cmdline': OcBootImage.CMDLINE, 'PageSize': p['boot'].get('page') or OcBootImage.PAGE,
                          'Avb': avb_of(p)},
             'Loader': {'Path': C.LOADER, 'FramebufferBase': p['display'].get('framebuffer', 0)},

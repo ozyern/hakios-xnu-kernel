@@ -22,7 +22,7 @@ RAM. It needs an unlocked bootloader.
 | CPU frequency | `cpufreq-epss` / `cpufreq=1` | brought up; `cpufreq=1` made backboardd crash, so `cpufreq=0` |
 | Brightness | `backlight { }` / `backlight=` | not done (the bootloader's level stays) |
 | Temperature | `thermal { }` / `thermal=` | not done |
-| GPU | `gpu-a660` / `gpu=1 metal=1` | the kernel's bring-up draws (adreno=22, 2026-12-15); iOS's first submissions run (<1 ms each), then the window server sends no more: black screen |
+| GPU | `gpu-a660` / `gpu=1 metal=1` | the kernel's bring-up draws (adreno=22, 2026-12-15); iOS's first submissions run (<1 ms each), then the window server sends no more: black screen. With ArcturusEngine of 2d101f8c (drawable unstick, client gating) nothing opens the GPU at all in 10 minutes; the runtime before it gets surfaces and submissions (2026-12-16) |
 | Sound, camera, Wi-Fi, haptics | | not done (the audio DSP runs, for the battery) |
 
 `tools/boards.py status lemonadep` on the main branch lists every feature with what it still needs.
@@ -33,20 +33,25 @@ The boot arguments that work are the profile's (`device/oneplus/lemonadep/produc
 `opencore build` writes them into the EFI folder's `config.plist`, which is not committed.
 
 1. **The phone's own files**, from Android with root (KernelSU here), before `userdata` is erased:
-   `tools/opencore.sh dump --root` (into `boot/opencore/out/lemonadep`). The firmware that goes in the small
-   image is taken from it into `firmware/lemonadep/fw/` (not committed: it is the phone's, signed for it):
-   `a660_gmu.bin a660_sqe.fw a660_zap.*` from `vendor/firmware`, `adsp.mdt adsp.b*` from
-   `vendor/firmware_mnt/image`.
-2. **The images**, from the IPSW (`iPhone12,1_27.2_24B119_Restore.ipsw`), as `darwin/README.md` says: the system
-   image (`mkimage26.py --prune`), and `root26-darwin.sh`'s small image and `flashboot.apfs`. For the GPU, also
-   `ARCTURUS_CHIP=a660 darwin/userland/arcturus.sh` (ArcturusEngine for the Adreno 660).
+   `tools/opencore.sh dump --root` (into `boot/opencore/out/lemonadep`), then
+   `device/oneplus/lemonadep/firmware.sh`: the GPU's and the audio DSP's firmware into `firmware/lemonadep/fw/`
+   (not committed: it is the phone's, signed for it). Keep the dump: it cannot be taken again once Android's
+   data is gone (`fastboot -w` and a rooted Android bring it back).
+2. **The images**, from the IPSW (`iPhone12,1_27.2_24B119_Restore.ipsw`), as `darwin/README.md` says, in this
+   order: the system image (`mkimage26.py --prune`); for the GPU, ArcturusEngine for the Adreno 660
+   (`ARCTURUS_CHIP=a660 darwin/userland/arcturus.sh`; it needs meson and ninja, pip-installed in
+   `$XNUDEPS/build/mesa/venv`, that directory first in `PATH`); then
+   `BOARD=lemonadep bash darwin/userland/root26-darwin.sh`: the small image (`root26-darwin.apfs`, with the
+   firmware of step 1 and ArcturusEngine) and `flashboot.apfs`.
 3. **The system image on `userdata`.** This bootloader's fastboot has no `fetch`, and fastboot 37 failed
-   (bad_alloc) sending a 4.6 GB raw image: it was sent from fastbootd (`fastboot reboot fastboot`) as Android
-   sparse pieces of under 256 MB each, flashed to `userdata` one after the other, and checked by hash.
+   (bad_alloc) on the 4.6 GB raw image. Cut it in Android sparse pieces and check them:
+   `tools/sparse-split.py split system27.img sparse/` and `tools/sparse-split.py verify sparse/ system27.img`,
+   then from fastbootd (`fastboot reboot fastboot`):
+   `for p in sparse/part*.simg; do fastboot flash userdata "$p" || break; done` (23 pieces, 24B119).
 4. **The EFI folder**:
    `tools/opencore.sh build boot/opencore/out/lemonadep -o boot/opencore/out/ios27 --resident IOS/flashboot.apfs --root-image IOS/root26-darwin.apfs`.
-   The bootloader's fastboot product is `lahaina`: the EFI's Product was set to `oneplus9pro,lahaina` by hand
-   (2026-12-14); check what the build wrote.
+   The boot arguments and the fastboot names (`oneplus9pro,lahaina`: the dump says the first, the bootloader the
+   second) come from the profile, which the dump finds by its `aliases`.
 5. **The boot**, from the bootloader (Power + Volume Down; not fastbootd):
    `tools/opencore.sh pack boot/opencore/out/ios27/EFI -o ios27.img` and `fastboot boot ios27.img`.
    A few minutes on the Apple logo, then the lock screen.

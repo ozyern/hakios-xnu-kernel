@@ -50,6 +50,16 @@ def device_manifest(hakios: Path | None, name: str) -> dict:
                     return data
             except ValueError:
                 pass
+    # (a phone whose Android names itself other than its folder -- the OnePlus 9 Pro's dump says oneplus9pro, its
+    # folder is lemonadep -- is found by the "aliases" its product.json lists)
+    if device_root.is_dir():
+        for path in sorted(device_root.glob('*/*/product.json')):
+            try:
+                data = json.loads(path.read_text())
+            except ValueError:
+                continue
+            if isinstance(data, dict) and name in data.get('aliases', []):
+                return data
     return {}
 
 
