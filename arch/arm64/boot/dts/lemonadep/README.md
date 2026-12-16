@@ -22,7 +22,7 @@ RAM. It needs an unlocked bootloader.
 | CPU frequency | `cpufreq-epss` / `cpufreq=1` | brought up; `cpufreq=1` made backboardd crash, so `cpufreq=0` |
 | Brightness | `backlight { }` / `backlight=` | not done (the bootloader's level stays) |
 | Temperature | `thermal { }` / `thermal=` | not done |
-| GPU | `gpu-a660` / `gpu=1 metal=1` | the kernel's bring-up draws (adreno=22, 2026-12-15); iOS's first submissions run (<1 ms each), then the window server sends no more: black screen. With ArcturusEngine of 2d101f8c (drawable unstick, client gating) nothing opens the GPU at all in 10 minutes; the runtime before it gets surfaces and submissions (2026-12-16) |
+| GPU | `gpu-a660` / `gpu=1 metal=1 metal_not=SpringBoard` | iOS draws on the Adreno 660, seen 2026-12-16 (Settings, widgets, icons): only with SpringBoard kept off the GPU. Black lines on screen were the UBWC bank bit (fixed in adreno.c, to be confirmed on the phone); still laggy |
 | Sound, camera, Wi-Fi, haptics | | not done (the audio DSP runs, for the battery) |
 
 `tools/boards.py status lemonadep` on the main branch lists every feature with what it still needs.
@@ -70,6 +70,15 @@ shares. `board.dts` says, section by section, which.
 - `cpus=` must be given: without it the loader adds `cpus=1`, and with one core iOS sat over 10 minutes on the
   Apple logo (lsd's first scan). With `ufs=2` the loader keeps core 0, so `cpus=8` gives the kernel seven.
 - `adreno_counter=0` is needed with the GPU: the GCC frequency counter's measurement ends the kernel.
+- The GPU (2026-12-16): give it to SpringBoard and SpringBoard dies at once and again: six render pipelines refused
+  ("the descriptor names no vertex function") and no precompiled pipelines for this GPU, then a new pid. With no
+  SpringBoard there is nothing to draw, and the screen stays black while the window server's few submissions all
+  succeed. `metal_not=SpringBoard` (ArcturusEngine of 2d101f8c and later) keeps it on its own drawing, and iOS comes
+  up on the GPU. `loader_show_log=ArcturusEngine` shows what each process's plug-in says.
+- The GPU's boot arguments, for when the screen is right: `gpu=1 metal=1 adreno_counter=0 gpu_recover=1
+  metal_not=SpringBoard` in place of `gpu=0 metal=0`; the profile keeps `gpu=0` until then.
+- The A660's highest bank bit is 16 (LPDDR5), the 642L's 14: adreno.c wrote 14's UBWC registers on every phone, and
+  compressed surfaces came back with black lines. It now takes the board's `highest-bank-bit`.
 - The audio DSP's image is relocatable (linked at 0x87300000, the reserved memory is at 0x86100000), and its
   battery manager numbers its properties as Linux's `qcom_battmgr.c` and reports whole percent and degrees:
   hence `battmgr-linux-numbers` and `battmgr-unit-scale = <100>` in `board.dts`. It said 91% where OnePlus's

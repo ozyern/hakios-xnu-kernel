@@ -2900,13 +2900,21 @@ step_core_start(void)
 	put(&gpu, "cp_ahb_cntl", CP_AHB_CNTL, 1);
 	/*
 	 * How textures in the GPU's own tiled and compressed layouts are laid out in memory (Linux's
-	 * a6xx_calc_ubwc_config, a6xx_set_ubwc_config for this GPU: highest bank bit 14, and the
-	 * rest as below); Mesa is told the same (hakios_gpu_parameter()).
+	 * a6xx_calc_ubwc_config, a6xx_set_ubwc_config): the board's highest bank bit -- 14 on the
+	 * 642L's LPDDR4X, 16 on the 660's LPDDR5 -- as hbb = bit - 13, its low two bits (hbb_lo) and
+	 * its third (hbb_hi) in each register; the rest (rgb565 predicator, amsbc, uavflagprd_inv 2)
+	 * is the same for both. Written for 14 on every phone, the OnePlus 9 Pro's compressed
+	 * surfaces came back with black lines (16.12). Mesa is told the same (hakios_gpu_parameter()).
 	 */
-	put(&gpu, "rb_nc_mode_cntl", GPU_WORD(0x8e08), 1u << 11 | 1u << 4 | 1u << 1);
-	put(&gpu, "tpl1_nc_mode_cntl", GPU_WORD(0xb604), 1u << 1);
-	put(&gpu, "sp_nc_mode_cntl", GPU_WORD(0xae02), 2u << 4 | 1u << 1);
-	put(&gpu, "uche_mode_cntl", GPU_WORD(0x0e01), 1u << 21);
+	{
+		uint32_t bit = gpu_profile && gpu_profile->highest_bank_bit >= 13 ? gpu_profile->highest_bank_bit : 14;
+		uint32_t hbb = bit - 13, hbb_lo = hbb & 3, hbb_hi = (hbb >> 2) & 1;
+
+		put(&gpu, "rb_nc_mode_cntl", GPU_WORD(0x8e08), 1u << 11 | hbb_hi << 10 | 1u << 4 | hbb_lo << 1);
+		put(&gpu, "tpl1_nc_mode_cntl", GPU_WORD(0xb604), hbb_hi << 4 | hbb_lo << 1);
+		put(&gpu, "sp_nc_mode_cntl", GPU_WORD(0xae02), hbb_hi << 10 | 2u << 4 | hbb_lo << 1);
+		put(&gpu, "uche_mode_cntl", GPU_WORD(0x0e01), hbb_lo << 21);
+	}
 	put(&gpu, "rbbm_nc_mode_cntl", GPU_WORD(0x0534), 1);
 	put(&gpu, "rbbm_perfctr_cntl", RBBM_PERFCTR_CNTL, 1);
 	put(&gpu, "rbbm_interface_hang_int_cntl", RBBM_INTERFACE_HANG_INT_CNTL, 1u << 30 | (gpu_profile ? gpu_profile->hang_cycles : 0x1fffff));
